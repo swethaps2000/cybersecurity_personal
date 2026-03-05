@@ -26,3 +26,15 @@ services:
     container_name: redis
     ports:
       - "6379:6379"
+
+  cowrie:
+    image: cowrie/cowrie:latest
+    container_name: cowrie
+    ports:
+      - "2222:2222"
+    volumes:
+      - cowrie-data:/cowrie/cowrie-git/var/lib/cowrie
+      - ./cowrie_logs:/cowrie/cowrie-git/var/log/cowrie
+
+volumes:
+  cowrie-data:

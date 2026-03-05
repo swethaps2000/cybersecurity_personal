@@ -10,3 +10,4 @@ poetry.lock
 *.resolved
 *.txt
 *.pdf
+cowrie_logs/
