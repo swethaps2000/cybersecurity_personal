@@ -7,9 +7,10 @@ import threading
 # 1. Setup
 consumer = KafkaConsumer(
     "decision.instruction",
+    "threat.analysis",
     bootstrap_servers="localhost:9092",
     value_deserializer=lambda m: json.loads(m.decode('utf-8')),
-    group_id="honeypot-group-cowrie-v2",
+    group_id="dynamic-honeypot-manager",
     auto_offset_reset='latest'
 )
 
@@ -41,66 +42,102 @@ def process_event(event):
             "is_real": True
         }
         producer.send("session.event", session_event)
-        print(f"[Cowrie] Event Sent: {event_id} from {session_event['ip']}")
+        # print(f"[Cowrie] Event Sent: {event_id} from {session_event['ip']}")
+
+import subprocess
 
 def tail_cowrie_logs():
-    """Reads existing lines first, then tails the cowrie.json for new events."""
-    print(f"Monitoring Cowrie logs at {LOG_FILE}...")
+    """Streams cowrie.json directly from the container to bypass Windows volume sync issues."""
+    print("Monitoring Cowrie logs via docker exec...")
+    
+    python_script = """
+import time
+import os
 
-    # Ensure file exists
-    if not os.path.exists(LOG_FILE):
-        os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
-        open(LOG_FILE, 'a').close()
+LOG_FILE = '/cowrie/cowrie-git/var/log/cowrie/cowrie.json'
+while not os.path.exists(LOG_FILE):
+    time.sleep(1)
 
-    with open(LOG_FILE, "r") as f:
-        # --- Process existing lines first ---
-        print("[Cowrie] Scanning existing log entries...")
-        for line in f:
-            line = line.strip()
-            if not line or line == ".":
+f = open(LOG_FILE, 'r')
+f.seek(0, 2) # Start at end
+while True:
+    line = f.readline()
+    if not line:
+        time.sleep(0.5)
+        continue
+    print(line.strip(), flush=True)
+"""
+    
+    while True:
+        try:
+            # Check if cowrie is running
+            result = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", "cowrie"], 
+                                    capture_output=True, text=True)
+            if "true" not in result.stdout.strip().lower():
+                time.sleep(2)
                 continue
-            try:
-                event = json.loads(line)
-                process_event(event)
-            except Exception as e:
-                pass  # skip malformed lines silently
-
-        print("[Cowrie] Caught up with existing logs. Waiting for new events...")
-
-        # --- Now tail for new lines ---
-        while True:
-            line = f.readline()
-            if not line:
-                time.sleep(1)
-                continue
-            line = line.strip()
-            if not line or line == ".":
-                continue
-            try:
-                event = json.loads(line)
-                process_event(event)
-            except Exception as e:
-                print(f"Error parsing log line: {e}")
+                
+            print("[AEGIS] 🔗 Attached to Cowrie log stream...")
+            process = subprocess.Popen(
+                ["docker", "exec", "-i", "cowrie", "python3", "-c", python_script],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True
+            )
+            
+            for line in iter(process.stdout.readline, ""):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                    process_event(event)
+                except Exception as e:
+                    pass
+            
+            # If we exit the loop, container stopped
+            process.wait()
+            print("[AEGIS] 🔗 Detached from Cowrie log stream (Container stopped)")
+            time.sleep(2)
+            
+        except Exception as e:
+            time.sleep(2)
 
 # Start log tailing in a separate thread
 log_thread = threading.Thread(target=tail_cowrie_logs, daemon=True)
 log_thread.start()
 
-print("Honeypot Manager started. Waiting for AI instructions...")
+print("🍯 Dynamic Honeypot Manager started. Waiting for instructions...")
+
+import subprocess
 
 for message in consumer:
-    instruction = message.value
-    target_ip = instruction.get("target_ip")
-    hp_type = instruction.get("honeypot_type")
-
-    print(f"\n--- AI Instruction Received: Deploy {hp_type} for {target_ip} ---")
-    print(f"Aegis status: Cowrie is active and monitoring traffic.")
-
-    # Send acknowledgment
-    ack = {
-        "status": "active",
-        "target_ip": target_ip,
-        "honeypot_type": hp_type,
-        "timestamp": time.time()
-    }
-    producer.send("honeypot.status", ack)
+    topic = message.topic
+    
+    if topic == "decision.instruction":
+        instruction = message.value
+        target_ip = instruction.get("target_ip")
+        hp_type = instruction.get("honeypot_type")
+        region = instruction.get("region", "local")
+        
+        print(f"\n[AEGIS] 🍯 INSTRUCTION: Deploying {hp_type.upper()} honeypot")
+        print(f"[AEGIS] 🌐 Simulating Region: {region}")
+        print("[AEGIS] 🚀 Starting Cowrie container...")
+        
+        try:
+            subprocess.run(["docker-compose", "up", "-d", "cowrie"], check=True)
+            print("[AEGIS] ✅ Cowrie honeypot active and capturing traffic")
+        except Exception as e:
+            print(f"[AEGIS] ❌ Failed to start Cowrie: {e}")
+            
+    elif topic == "threat.analysis":
+        analysis = message.value
+        if analysis.get("recommendation") == "TERMINATE":
+            session_id = analysis.get("session_id")
+            print(f"\n[AEGIS] 🔴 TRIGGER: AI recommended TERMINATE for session {session_id}")
+            print("[AEGIS] 🛑 Stopping Cowrie container...")
+            try:
+                subprocess.run(["docker-compose", "stop", "cowrie"], check=True)
+                print("[AEGIS] ✅ Cowrie honeypot terminated successfully")
+            except Exception as e:
+                print(f"[AEGIS] ❌ Failed to stop Cowrie: {e}")
