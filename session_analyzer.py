@@ -3,12 +3,6 @@ import time
 from collections import defaultdict
 from kafka import KafkaConsumer, KafkaProducer
 from ai_engine import analyze_session
-
-###############################################################################
-# SESSION ANALYZER
-# Stage 4: Analyze what the attacker does INSIDE the honeypot
-###############################################################################
-
 consumer = KafkaConsumer(
     "session.event",
     bootstrap_servers="localhost:9092",
@@ -23,13 +17,10 @@ producer = KafkaProducer(
 )
 
 print("Session Analyzer started. Waiting for honeypot events...")
-
-# Store events per session ID
 sessions = defaultdict(list)
-# Track when we last analyzed a session to avoid spam
 last_analyzed = defaultdict(float)
 
-ANALYSIS_COOLDOWN = 30  # seconds between analysis of the same session
+ANALYSIS_COOLDOWN = 30
 
 for message in consumer:
     event = message.value
@@ -39,12 +30,10 @@ for message in consumer:
     or event.get("src_ip")
     or "unknown_session"
 )
-    
-    # Store event
+
     sessions[session_id].append(event)
     
     current_time = time.time()
-    # Trigger analysis if cooldown has passed or session closed
     if event.get("eventid") == "cowrie.session.closed" or \
        (current_time - last_analyzed[session_id] > ANALYSIS_COOLDOWN and len(sessions[session_id]) > 3):
         
@@ -53,11 +42,7 @@ for message in consumer:
         src_ip = event.get("ip") or event.get("src_ip") or "Unknown"
         
         print(f"\n[AEGIS] Analyzing session {session_id} ({len(session_events)} events) via Gemini AI...")
-        
-        # Analyze with AI
         analysis = analyze_session(session_events)
-        
-        # Output structured intelligence
         session_analyzed = {
             "session_id": session_id,
             "src_ip": src_ip,
@@ -69,10 +54,8 @@ for message in consumer:
             "recommendation": analysis.get("recommendation", "OBSERVE"),
             "alert_severity": analysis.get("alert_severity", "low")
         }
-        
-        # Publish to alert & honeypot managers
+    
         producer.send("threat.analysis", session_analyzed)
-        
         print("═" * 60)
         print("SESSION AI ANALYSIS")
         print("═" * 60)
@@ -87,10 +70,9 @@ for message in consumer:
         print(f"  Action:    {session_analyzed['recommendation']}")
         print(f"  Alert Lvl: {session_analyzed['alert_severity'].upper()}")
         print("═" * 60)
-        
-        # If session closed or terminated, clear history to save memory
+    
         if event.get("eventid") == "cowrie.session.closed" or session_analyzed['recommendation'] == 'TERMINATE':
             if session_id in sessions:
                 del sessions[session_id]
                 
-    time.sleep(0.1) # Small sleep to prevent CPU spin
+    time.sleep(0.1)
