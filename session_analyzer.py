@@ -22,7 +22,7 @@ producer = KafkaProducer(
     value_serializer=lambda v: json.dumps(v).encode('utf-8')
 )
 
-print("🕵️ Session Analyzer started. Waiting for honeypot events...")
+print("Session Analyzer started. Waiting for honeypot events...")
 
 # Store events per session ID
 sessions = defaultdict(list)
@@ -33,7 +33,12 @@ ANALYSIS_COOLDOWN = 30  # seconds between analysis of the same session
 
 for message in consumer:
     event = message.value
-    session_id = event.get("session") or event.get("src_ip", "unknown_session")
+    session_id = (
+    event.get("session")
+    or event.get("ip")
+    or event.get("src_ip")
+    or "unknown_session"
+)
     
     # Store event
     sessions[session_id].append(event)
@@ -45,9 +50,9 @@ for message in consumer:
         
         last_analyzed[session_id] = current_time
         session_events = sessions[session_id]
-        src_ip = event.get("src_ip", "Unknown")
+        src_ip = event.get("ip") or event.get("src_ip") or "Unknown"
         
-        print(f"\n[AEGIS] 🧠 Analyzing session {session_id} ({len(session_events)} events) via Gemini AI...")
+        print(f"\n[AEGIS] Analyzing session {session_id} ({len(session_events)} events) via Gemini AI...")
         
         # Analyze with AI
         analysis = analyze_session(session_events)
@@ -69,7 +74,7 @@ for message in consumer:
         producer.send("threat.analysis", session_analyzed)
         
         print("═" * 60)
-        print("              🕵️ SESSION AI ANALYSIS")
+        print("SESSION AI ANALYSIS")
         print("═" * 60)
         print(f"  Session:   {session_id}")
         print(f"  IP:        {src_ip}")

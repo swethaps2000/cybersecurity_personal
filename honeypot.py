@@ -28,7 +28,16 @@ INTERESTED_EVENTS = [
     "cowrie.command.input",
     "cowrie.session.closed"
 ]
-
+def cowrie_running():
+    try:
+        result = subprocess.run(
+            ["docker", "ps", "--filter", "name=cowrie", "--format", "{{.Names}}"],
+            capture_output=True,
+            text=True
+        )
+        return "cowrie" in result.stdout
+    except:
+        return False
 def process_event(event):
     """Parses a Cowrie event dict and sends it to Kafka."""
     event_id = event.get("eventid")
@@ -77,7 +86,7 @@ while True:
                 time.sleep(2)
                 continue
                 
-            print("[AEGIS] 🔗 Attached to Cowrie log stream...")
+            print("[AEGIS] Attached to Cowrie log stream...")
             process = subprocess.Popen(
                 ["docker", "exec", "-i", "cowrie", "python3", "-c", python_script],
                 stdout=subprocess.PIPE,
@@ -97,7 +106,7 @@ while True:
             
             # If we exit the loop, container stopped
             process.wait()
-            print("[AEGIS] 🔗 Detached from Cowrie log stream (Container stopped)")
+            print("[AEGIS] Detached from Cowrie log stream (Container stopped)")
             time.sleep(2)
             
         except Exception as e:
@@ -107,7 +116,7 @@ while True:
 log_thread = threading.Thread(target=tail_cowrie_logs, daemon=True)
 log_thread.start()
 
-print("🍯 Dynamic Honeypot Manager started. Waiting for instructions...")
+print("Dynamic Honeypot Manager started. Waiting for instructions...")
 
 import subprocess
 
@@ -120,24 +129,27 @@ for message in consumer:
         hp_type = instruction.get("honeypot_type")
         region = instruction.get("region", "local")
         
-        print(f"\n[AEGIS] 🍯 INSTRUCTION: Deploying {hp_type.upper()} honeypot")
-        print(f"[AEGIS] 🌐 Simulating Region: {region}")
-        print("[AEGIS] 🚀 Starting Cowrie container...")
+        print(f"\n[AEGIS] INSTRUCTION: Deploying {hp_type.upper()} honeypot")
+        print(f"[AEGIS] Simulating Region: {region}")
+        print("[AEGIS] Starting Cowrie container...")
         
         try:
-            subprocess.run(["docker-compose", "up", "-d", "cowrie"], check=True)
-            print("[AEGIS] ✅ Cowrie honeypot active and capturing traffic")
+            if cowrie_running():
+                print("[AEGIS] Cowrie already running")
+            else:
+                subprocess.run(["docker-compose", "up", "-d", "cowrie"], check=True)
+                print("[AEGIS] Cowrie honeypot started")
         except Exception as e:
-            print(f"[AEGIS] ❌ Failed to start Cowrie: {e}")
+            print(f"[AEGIS] Failed to start Cowrie: {e}")
             
     elif topic == "threat.analysis":
         analysis = message.value
         if analysis.get("recommendation") == "TERMINATE":
             session_id = analysis.get("session_id")
-            print(f"\n[AEGIS] 🔴 TRIGGER: AI recommended TERMINATE for session {session_id}")
-            print("[AEGIS] 🛑 Stopping Cowrie container...")
+            print(f"\n[AEGIS] TRIGGER: AI recommended TERMINATE for session {session_id}")
+            print("[AEGIS] Stopping Cowrie container...")
             try:
                 subprocess.run(["docker-compose", "stop", "cowrie"], check=True)
-                print("[AEGIS] ✅ Cowrie honeypot terminated successfully")
+                print("[AEGIS] Cowrie honeypot terminated successfully")
             except Exception as e:
-                print(f"[AEGIS] ❌ Failed to stop Cowrie: {e}")
+                print(f"[AEGIS] Failed to stop Cowrie: {e}")

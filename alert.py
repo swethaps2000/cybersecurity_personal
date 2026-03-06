@@ -9,7 +9,7 @@ consumer = KafkaConsumer(
     auto_offset_reset='earliest'
 )
 
-print("🚨 Alert Manager started. Listening for AI session analysis...")
+print("Alert Manager started. Listening for AI session analysis...")
 
 for message in consumer:
     analysis = message.value
@@ -20,12 +20,12 @@ for message in consumer:
     phase = analysis.get("phase", "unknown")
     intent = analysis.get("intent", "unknown")
     
-    print("\n" + "🔴" * 30)
+    print("\n" + "-" * 30)
     print("                 SECURITY ALERT")
-    print("🔴" * 30)
+    print("-" * 30)
     print(f"  Severity: {severity}")
     print(f"  IP:       {src_ip}")
     print(f"  Session:  {session_id}")
     print(f"  Phase:    {phase}")
     print(f"  Intent:   {intent}")
-    print("🔴" * 30 + "\n")
+    print("-" * 30 + "\n")

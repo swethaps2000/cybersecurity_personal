@@ -15,7 +15,7 @@ producer = KafkaProducer(
     value_serializer=lambda v: json.dumps(v).encode('utf-8')
 )
 
-print("⚖️ AI Decision Engine started. Listening for analyzed threats...")
+print("AI Decision Engine started. Listening for analyzed threats...")
 
 for message in consumer:
     intel = message.value
@@ -24,13 +24,16 @@ for message in consumer:
     risk_score = intel.get("risk_score", 0.0)
     recommendation = intel.get("deploy_recommendation", {})
     
-    deploy = True if risk_score > 0.7 or recommendation.get("type") else False
+    deploy = risk_score > 0.6
+    allowed_types = ["ssh", "web"]
     honeypot_type = recommendation.get("type", "ssh")
+    if honeypot_type not in allowed_types:
+        honeypot_type = "ssh"
     region = recommendation.get("region", "local")
     ttl = recommendation.get("ttl_minutes", 60)
     
     print("\n" + "═" * 60)
-    print("                 ⚖️ AI DECISION ENGINE")
+    print("                 AI DECISION ENGINE")
     print("═" * 60)
     print(f"  Target IP: {ip}")
     print(f"  AI Eval:   {intel.get('ai_summary')}")
@@ -48,7 +51,7 @@ for message in consumer:
         }
         producer.send("decision.instruction", deployment)
         print("─" * 60)
-        print(f"  🍯 ACTION: Deploying {honeypot_type.upper()} Honeypot")
-        print(f"  🌐 Region: {region} (simulated)")
-        print(f"  ⏱  TTL:    {ttl} minutes")
+        print(f"  ACTION: Deploying {honeypot_type.upper()} Honeypot")
+        print(f"  Region: {region} (simulated)")
+        print(f"  TTL:    {ttl} minutes")
     print("═" * 60 + "\n")

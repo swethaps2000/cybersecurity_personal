@@ -22,7 +22,7 @@ producer = KafkaProducer(
     value_serializer=lambda v: json.dumps(v).encode('utf-8')
 )
 
-print("🔍 Threat Analyzer started. Waiting for normalized intel...")
+print("Threat Analyzer started. Waiting for normalized intel...")
 
 for message in consumer:
     threat = message.value
@@ -30,7 +30,7 @@ for message in consumer:
     attack_category = threat.get("attack_category", "unknown")
     confidence = threat.get("confidence", 0.0)
     
-    print(f"\n[AEGIS] 🔍 Threat detected: {ip} ({attack_category}, confidence: {confidence})")
+    print(f"\n[AEGIS] Threat detected: {ip} ({attack_category}, confidence: {confidence})")
     
     # 1. GeoIP & AI Risk Profiling
     attacker_profile = profile_attacker(ip)
@@ -40,7 +40,7 @@ for message in consumer:
     flag = "🇺🇸" if "us" in geo.get("country", "").lower() else \
            "🇷🇺" if "russia" in geo.get("country", "").lower() else \
            "🇨🇳" if "china" in geo.get("country", "").lower() else \
-           "🇪🇺" if geo.get("country") != "Unknown" else "🌍"
+           "🇪🇺" if geo.get("country") != "Unknown" else "-"
            
     print(f"[AEGIS] {flag} GeoIP: {geo.get('country')} | {geo.get('city')} | {geo.get('asn')} | {geo.get('isp')}")
 
@@ -71,7 +71,7 @@ for message in consumer:
     }
     
     # 4. AI Threat Analysis
-    print(f"[AEGIS] 🧠 Sending profile to Gemini AI for deep analysis...")
+    print(f"[AEGIS] Sending profile to Gemini AI for deep analysis...")
     analysis = analyze_threat_intel(intel_profile)
     
     # 5. Output structured intelligence

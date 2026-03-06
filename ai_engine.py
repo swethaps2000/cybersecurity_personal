@@ -150,7 +150,7 @@ Return ONLY JSON in this format:
 "target_service": "SSH / Web / ...",
 "ai_summary": "1-2 sentence executive summary",
 "deploy_recommendation": {{
-    "type": "ssh/web/database",
+    "type": "ssh or web only",
     "region": "suggested-cloud-region",
     "ttl_minutes": 60
   }}
@@ -161,12 +161,31 @@ Return ONLY JSON in this format:
             model="gemini-2.5-flash-lite",
             contents=prompt
         )
-        text = response.text.strip().replace("```json", "").replace("```", "").strip()
-        return json.loads(text)
+        text = response.text.strip()
+
+        if text.startswith("```json"):
+            text = text[7:]
+        if text.startswith("```"):
+            text = text[3:]
+        if text.endswith("```"):
+            text = text[:-3]
+
+        text = text.strip()
+
+        # Validate response before parsing
+        if not text:
+            raise ValueError("Gemini returned empty response")
+
+        if "{" not in text:
+            raise ValueError("Gemini response not JSON")
+
+        decision = json.loads(text)
+
+        return decision
     except Exception as e:
         err_str = str(e).lower()
         if "429" in err_str or "quota" in err_str:
-            print(f"⚠️ Gemini Rate Limited (429) - Using Rule-Based Fallback for Threat Intel")
+            print(f"Gemini Rate Limited (429) - Using Rule-Based Fallback for Threat Intel")
             # Fallback logic based on the profile
             risk = intel_profile.get('risk_score', 0)
             ttps = intel_profile.get('ttps', [])
@@ -238,7 +257,7 @@ Return ONLY JSON in this format:
     except Exception as e:
         err_str = str(e).lower()
         if "429" in err_str or "quota" in err_str:
-            print(f"⚠️ Gemini Rate Limited (429) - Using Rule-Based Fallback for Session Analysis")
+            print(f"Gemini Rate Limited (429) - Using Rule-Based Fallback for Session Analysis")
             
             # Simple rule-based fallback based on what they typed
             commands = " ".join(events_summary).lower()
