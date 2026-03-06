@@ -1,14 +1,12 @@
 from kafka import KafkaConsumer, KafkaProducer
 import json
-import os
 import time
-from ai_engine import analyze_threat
 
 consumer = KafkaConsumer(
-    "intel.normalized",
+    "threat.analyzed",
     bootstrap_servers="localhost:9092",
     value_deserializer=lambda m: json.loads(m.decode('utf-8')),
-    group_id="decision-group-v5",
+    group_id="decision-group-v6",
     auto_offset_reset='earliest'
 )
 
@@ -17,53 +15,43 @@ producer = KafkaProducer(
     value_serializer=lambda v: json.dumps(v).encode('utf-8')
 )
 
-print("AI Decision Engine started. Listening for normalized threats...")
-
-# RPM Throttling (respecting Gemini Free Tier limits)
-THROTTLE_DELAY = 5  # Seconds between AI calls
-CONFIDENCE_THRESHOLD = 0.7  # Fallback threshold
+print("AI Decision Engine started. Listening for analyzed threats...")
 
 for message in consumer:
-    threat = message.value
-    print(f"\n--- New Threat Received for AI Analysis: {threat.get('value')} ---")
-
-    # Get AI recommendation
-    ai_decision = analyze_threat(threat)
+    intel = message.value
+    ip = intel.get("ip")
+    geo = intel.get("geo", {})
+    risk_score = intel.get("risk_score", 0.0)
+    recommendation = intel.get("deploy_recommendation", {})
     
-    deploy = False
-    honeypot_type = "ssh"
-    reason = "No recommendation"
-
-    if ai_decision and ai_decision.get("deploy"):
-        deploy = True
-        honeypot_type = ai_decision.get("honeypot_type", "ssh")
-        reason = ai_decision.get("reason", "AI recommended deployment")
-        print(f"AI Decision: DEPLOY {honeypot_type}. Reason: {reason}")
-    elif ai_decision and "AI analysis failed" in ai_decision.get("reason", ""):
-        # RULE FALLBACK: If AI fails (e.g. rate limit), check confidence
-        confidence = threat.get("confidence", 0.0)
-        if confidence >= CONFIDENCE_THRESHOLD:
-            deploy = True
-            honeypot_type = "ssh" # Default fallback
-            reason = f"Rule Fallback (AI failed). Confidence {confidence} >= {CONFIDENCE_THRESHOLD}"
-            print(f"Decision: {reason}")
+    deploy = risk_score > 0.6
+    allowed_types = ["ssh", "web"]
+    honeypot_type = recommendation.get("type", "ssh")
+    if honeypot_type not in allowed_types:
+        honeypot_type = "ssh"
+    region = recommendation.get("region", "local")
+    ttl = recommendation.get("ttl_minutes", 60)
+    
+    print("\n" + "═" * 60)
+    print("                 AI DECISION ENGINE")
+    print("═" * 60)
+    print(f"  Target IP: {ip}")
+    print(f"  AI Eval:   {intel.get('ai_summary')}")
+    print(f"  Decision:  {'DEPLOY' if deploy else 'IGNORE'} - Risk Score {risk_score}")
     
     if deploy:
-        ip = threat.get("value") or threat.get("ip")
         deployment = {
             "honeypot_type": honeypot_type,
-            "region": "local",
+            "region": region,
             "target_ip": ip,
-            "threat_type": threat.get("attack_category") or "unknown",
-            "confidence": threat.get("confidence", 0.0),
-            "ai_reason": reason
+            "threat_type": intel.get("attack_phase", "unknown"),
+            "confidence": risk_score,
+            "ttl_minutes": ttl,
+            "ai_reason": intel.get("ai_summary", "High risk intel profile")
         }
         producer.send("decision.instruction", deployment)
-        print(f"Decision: ACTION TAKEN - Deploying {honeypot_type} for {ip}.")
-        print(f"Reason: {reason}")
-    else:
-        print(f"Decision: IGNORED - {ai_decision.get('reason') if ai_decision else 'No decision'}")
-
-    # Throttle to stay under Gemini RPM limits
-    print(f"Throttling for {THROTTLE_DELAY}s...")
-    time.sleep(THROTTLE_DELAY)
+        print("─" * 60)
+        print(f"  ACTION: Deploying {honeypot_type.upper()} Honeypot")
+        print(f"  Region: {region} (simulated)")
+        print(f"  TTL:    {ttl} minutes")
+    print("═" * 60 + "\n")

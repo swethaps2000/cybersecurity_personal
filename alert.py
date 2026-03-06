@@ -2,41 +2,30 @@ from kafka import KafkaConsumer
 import json
 
 consumer = KafkaConsumer(
-    "session.event",
+    "threat.analysis",
     bootstrap_servers="localhost:9092",
     value_deserializer=lambda m: json.loads(m.decode('utf-8')),
-    group_id="alert-group",
+    group_id="alert-group-v2",
     auto_offset_reset='earliest'
 )
 
-print("Alert Manager started. Listening for session events...")
+print("Alert Manager started. Listening for AI session analysis...")
 
 for message in consumer:
-    event = message.value
-    print("Session event received:", event)
-
-    threat_type = event.get("threat_type", "unknown")
-    confidence = event.get("confidence", 0.0)
+    analysis = message.value
     
-    # Determine alert details dynamically
-    alert_map = {
-        "brute_force": ("CRITICAL", "Unauthorized access attempt (SSH Brute Force)"),
-        "port_scan": ("MEDIUM", "Network reconnaissance detected (Port Scan)"),
-        "web_exploit": ("HIGH", "Web application attack attempt (SQL Injection)"),
-        "malware_distribution": ("CRITICAL", "Malicious payload download (Malware Distribution)")
-    }
+    severity = analysis.get("alert_severity", "low").upper()
+    session_id = analysis.get("session_id", "unknown")
+    src_ip = analysis.get("src_ip", "unknown")
+    phase = analysis.get("phase", "unknown")
+    intent = analysis.get("intent", "unknown")
     
-    severity, reason = alert_map.get(threat_type, ("LOW", f"Suspicious activity: {threat_type}"))
-    
-    # Escalate severity based on confidence
-    if confidence > 0.9 and severity != "CRITICAL":
-        severity = "HIGH"
-
-    alert = {
-        "severity": severity,
-        "reason": reason,
-        "source_ip": event["ip"],
-        "confidence_score": confidence
-    }
-
-    print("ALERT GENERATED:", alert)
+    print("\n" + "-" * 30)
+    print("                 SECURITY ALERT")
+    print("-" * 30)
+    print(f"  Severity: {severity}")
+    print(f"  IP:       {src_ip}")
+    print(f"  Session:  {session_id}")
+    print(f"  Phase:    {phase}")
+    print(f"  Intent:   {intent}")
+    print("-" * 30 + "\n")
